@@ -246,6 +246,29 @@
                 </div>
             </div>
 
+            <!-- 0. IMPORTAR GRILLA DESDE MAIL / EXCEL -->
+            <div class="bg-amber-50 p-4 rounded-2xl border border-amber-200 space-y-3">
+                <div class="flex justify-between items-center flex-wrap gap-2">
+                    <div>
+                        <h3 class="text-xs font-black text-amber-950 uppercase">
+                            📥 Importar Grilla desde Reporte (Copiar y Pegar Tabla del Mail/Excel)
+                        </h3>
+                        <p class="text-[11px] text-amber-800">
+                            Las CP pendientes van directo al borrador. Las que no existan te abren un selector para elegir cuáles sumar a Pedidos.
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="procesarReportePegado()" class="bg-amber-700 hover:bg-amber-800 text-white font-black text-xs px-4 py-2 rounded-xl shadow transition-all">
+                            🔎 Analizar y Cruzar CPs
+                        </button>
+                        <button onclick="document.getElementById('inputReporteGrilla').value = ''" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs px-3 py-2 rounded-xl">
+                            Limpiar
+                        </button>
+                    </div>
+                </div>
+                <textarea id="inputReporteGrilla" rows="3" placeholder="Seleccioná la tabla del correo o Excel (Ctrl+C) y pegala acá (Ctrl+V)..." class="w-full p-2.5 rounded-xl border border-amber-300 text-xs bg-white text-slate-900 outline-none"></textarea>
+            </div>
+
             <!-- 1. VIAJES YA REGISTRADOS EN LA GRILLA -->
             <div class="space-y-3">
                 <div class="flex justify-between items-center flex-wrap gap-2">
@@ -458,6 +481,63 @@
             <div id="contenidoModalDetalle" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
             <div class="pt-3 border-t flex justify-end">
                 <button onclick="cerrarModalDetalle()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs px-5 py-2 rounded-xl">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CPs NO PENDIENTES (SELECCIÓN MANUAL) -->
+    <div id="modalCPsFaltantes" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-5xl w-full p-6 border border-slate-200 space-y-4 max-h-[90vh] flex flex-col">
+            <div class="flex justify-between items-start border-b pb-3 gap-4">
+                <div>
+                    <h3 class="text-lg font-black text-blue-900">⚠️ Cartas de Porte no encontradas en Pedidos Pendientes</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Destildá las que tengan error de tipeo para no replicarlas. Podés editar el número de CP antes de agregar.
+                    </p>
+                </div>
+                <button onclick="cerrarModalFaltantes()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">✕</button>
+            </div>
+
+            <div class="flex items-center justify-between bg-slate-50 px-4 py-2 rounded-xl border border-slate-200 text-xs">
+                <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input type="checkbox" id="chkTodosFaltantes" checked onchange="toggleTodosFaltantes(this)">
+                    Seleccionar / Destildar todas
+                </label>
+                <span id="resumenFaltantes" class="font-bold text-blue-900"></span>
+            </div>
+
+            <div class="overflow-auto border border-slate-200 rounded-2xl flex-1">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead class="bg-slate-800 text-white sticky top-0">
+                        <tr>
+                            <th class="p-2.5 text-center w-10">Agregar</th>
+                            <th class="p-2.5">Fecha</th>
+                            <th class="p-2.5">Canal</th>
+                            <th class="p-2.5">Cliente</th>
+                            <th class="p-2.5">Zona</th>
+                            <th class="p-2.5">CP Principal (editable)</th>
+                            <th class="p-2.5">Complemento</th>
+                            <th class="p-2.5">Vehículo</th>
+                            <th class="p-2.5 text-center">Peso</th>
+                            <th class="p-2.5 text-center">Bultos</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyCPsFaltantes" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+
+            <div class="pt-3 border-t flex flex-wrap justify-between items-center gap-3">
+                <button onclick="cerrarModalFaltantes()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs px-4 py-2.5 rounded-xl">
+                    Cancelar (no agregar nada)
+                </button>
+                <div class="flex items-center gap-2">
+                    <button onclick="confirmarFaltantesSoloBorrador()" class="bg-blue-100 hover:bg-blue-200 text-blue-900 font-black text-xs px-4 py-2.5 rounded-xl">
+                        Solo sumar al Borrador
+                    </button>
+                    <button onclick="confirmarAgregarFaltantesASheets()" id="btnConfirmarFaltantes" class="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-5 py-2.5 rounded-xl shadow">
+                        💾 Agregar seleccionadas a Pedidos + Borrador
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -1781,6 +1861,211 @@
         document.getElementById('filtroFechaHojaRuta').valueAsDate = hoy;
         document.getElementById('filtroFechaGrilla').addEventListener('change', () => { renderizarTablaGrillaRegistrada(); });
         document.getElementById('filtroFechaHojaRuta').addEventListener('change', () => { cargarHojasDeRutaProgramadas(); });
+
+        // --- IMPORTACIÓN DE GRILLA DESDE REPORTE (MAIL / EXCEL) ---
+        let candidatosFaltantes = [];
+
+        function normalizarFechaReporte(raw) {
+            const s = String(raw || '').trim();
+            if (!s) return document.getElementById('filtroFechaGrilla').value;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+            const partes = s.split(/[\/-]/);
+            if (partes.length === 3) {
+                const [a, b, c] = partes.map(p => p.trim());
+                if (c.length === 4) {
+                    const mes = Number(a) > 12 ? b : a;
+                    const dia = Number(a) > 12 ? a : b;
+                    return `${c}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;
+                }
+            }
+            return document.getElementById('filtroFechaGrilla').value;
+        }
+
+        function parsearNumeroReporte(raw) {
+            const s = String(raw || '').trim();
+            if (!s) return 0;
+            const limpio = s.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.').replace(/[^\d.-]/g, '');
+            const n = Number(limpio);
+            return Number.isFinite(n) ? n : 0;
+        }
+
+        function extraerFilasReporte(texto) {
+            if (/<tr[\s>]/i.test(texto)) {
+                const doc = new DOMParser().parseFromString(texto, 'text/html');
+                const trs = Array.from(doc.querySelectorAll('tr'));
+                return trs
+                    .map(tr => Array.from(tr.querySelectorAll('th,td')).map(td => td.textContent.trim()))
+                    .filter(cols => cols.length >= 6);
+            }
+            return texto
+                .split(/\r?\n/)
+                .map(l => l.split('\t').map(c => c.trim()))
+                .filter(cols => cols.length >= 6);
+        }
+
+        function procesarReportePegado() {
+            const rawText = document.getElementById('inputReporteGrilla').value.trim();
+            if (!rawText) return alert('Pegá primero las filas del correo o Excel.');
+
+            const filas = extraerFilasReporte(rawText);
+            if (filas.length === 0) return alert('No se pudieron detectar filas válidas.');
+
+            const cpsPendientesSet = new Set(
+                cpsPendientesGrilla.map(item => String(item.data?.[24] || '').trim()).filter(Boolean)
+            );
+            const cpsRegistradasSet = new Set();
+            grillaRegistrada.forEach(g => {
+                if (g.cpPrincipal) cpsRegistradasSet.add(String(g.cpPrincipal).trim());
+                if (g.cpComplementos) {
+                    g.cpComplementos.split(',').forEach(c => { if (c.trim()) cpsRegistradasSet.add(c.trim()); });
+                }
+            });
+
+            let agregadasAlBorrador = 0;
+            candidatosFaltantes = [];
+
+            filas.forEach(cols => {
+                const col0 = (cols[0] || '').toLowerCase();
+                if (col0.includes('fecha') && cols.some(c => /carta de porte/i.test(c))) return;
+
+                const fechaGrilla = normalizarFechaReporte(cols[0]);
+                const canal = (cols[1] || 'MAYORISTA').trim().toUpperCase();
+                const tipoViaje = (cols[2] || 'DIRECTO').trim().toUpperCase();
+                const cliente = (cols[3] || '').trim();
+                const zona = (cols[4] || '').trim();
+                const cpPrincipal = (cols[5] || '').trim();
+                const complemento = (cols[6] || '').replace(/\s*\/\s*/g, ', ').trim();
+                const vehiculo = (cols[7] || 'CHASIS').trim().toUpperCase();
+                const peso = parsearNumeroReporte(cols[8]);
+                const bultos = parsearNumeroReporte(cols[9]);
+
+                if (!cpPrincipal) return;
+
+                const viajeObj = {
+                    fechaGrilla,
+                    vuelta: vueltaSeleccionada,
+                    vehiculo: flotaConfig[vehiculo] ? vehiculo : 'CHASIS',
+                    fechaPedido: fechaGrilla,
+                    canal,
+                    tipoViaje: tipoViaje || (complemento ? 'On Premise' : 'Directo'),
+                    cliente,
+                    zona,
+                    cpPrincipal,
+                    cpComplementos: complemento,
+                    peso,
+                    bultos,
+                    pallets: 0
+                };
+
+                if (cpsPendientesSet.has(cpPrincipal) || cpsRegistradasSet.has(cpPrincipal)) {
+                    viajesBorrador.push(viajeObj);
+                    agregadasAlBorrador++;
+                } else {
+                    candidatosFaltantes.push(viajeObj);
+                }
+            });
+
+            renderizarBorradorGrilla();
+            renderizarPanelVehiculos();
+
+            if (candidatosFaltantes.length > 0) {
+                abrirModalFaltantes();
+            } else {
+                alert(`✓ Se agregaron ${agregadasAlBorrador} viaje(s) al borrador. Todas las CPs ya existían.`);
+            }
+        }
+
+        function abrirModalFaltantes() {
+            const tbody = document.getElementById('tbodyCPsFaltantes');
+            document.getElementById('chkTodosFaltantes').checked = true;
+            tbody.innerHTML = candidatosFaltantes.map((item, idx) => `
+                <tr class="hover:bg-slate-50">
+                    <td class="p-2 text-center">
+                        <input type="checkbox" class="chkFaltante" data-idx="${idx}" checked onchange="actualizarResumenFaltantes()">
+                    </td>
+                    <td class="p-2">${item.fechaGrilla}</td>
+                    <td class="p-2 font-semibold">${item.canal}</td>
+                    <td class="p-2">${item.cliente}</td>
+                    <td class="p-2">${item.zona}</td>
+                    <td class="p-2">
+                        <input type="text" id="cpEdit_${idx}" value="${item.cpPrincipal}" class="w-28 p-1 border border-slate-300 rounded font-bold text-blue-900">
+                    </td>
+                    <td class="p-2">${item.cpComplementos}</td>
+                    <td class="p-2 font-bold text-indigo-900">${item.vehiculo}</td>
+                    <td class="p-2 text-center">${Math.round(item.peso)}</td>
+                    <td class="p-2 text-center">${Math.round(item.bultos)}</td>
+                </tr>
+            `).join('');
+            actualizarResumenFaltantes();
+            document.getElementById('modalCPsFaltantes').classList.remove('hidden');
+        }
+
+        function actualizarResumenFaltantes() {
+            const total = candidatosFaltantes.length;
+            const sel = document.querySelectorAll('.chkFaltante:checked').length;
+            document.getElementById('resumenFaltantes').innerText = `${sel} de ${total} seleccionadas`;
+        }
+
+        function toggleTodosFaltantes(chkMaster) {
+            document.querySelectorAll('.chkFaltante').forEach(c => c.checked = chkMaster.checked);
+            actualizarResumenFaltantes();
+        }
+
+        function obtenerFaltantesSeleccionados() {
+            const seleccionados = [];
+            document.querySelectorAll('.chkFaltante:checked').forEach(chk => {
+                const idx = Number(chk.dataset.idx);
+                const base = candidatosFaltantes[idx];
+                const cpCorregida = (document.getElementById(`cpEdit_${idx}`)?.value || base.cpPrincipal).trim();
+                if (!cpCorregida) return;
+                seleccionados.push({ ...base, cpPrincipal: cpCorregida });
+            });
+            return seleccionados;
+        }
+
+        function cerrarModalFaltantes() {
+            document.getElementById('modalCPsFaltantes').classList.add('hidden');
+            candidatosFaltantes = [];
+        }
+
+        function confirmarFaltantesSoloBorrador() {
+            const sel = obtenerFaltantesSeleccionados();
+            if (sel.length === 0) return cerrarModalFaltantes();
+            viajesBorrador.push(...sel);
+            renderizarBorradorGrilla();
+            renderizarPanelVehiculos();
+            cerrarModalFaltantes();
+            alert(`✓ Se sumaron ${sel.length} CP(s) al borrador sin modificar la planilla de pedidos.`);
+        }
+
+        async function confirmarAgregarFaltantesASheets() {
+            const sel = obtenerFaltantesSeleccionados();
+            if (sel.length === 0) return cerrarModalFaltantes();
+
+            const btn = document.getElementById('btnConfirmarFaltantes');
+            btn.disabled = true;
+            btn.innerText = 'GUARDANDO...';
+
+            try {
+                const resp = await fetch(WEB_APP_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'agregarPedidosDesdeReporte', items: sel })
+                });
+                const res = await resp.json();
+                if (res.status !== 'success') throw new Error(res.message || 'Error en servidor');
+
+                viajesBorrador.push(...sel);
+                renderizarBorradorGrilla();
+                renderizarPanelVehiculos();
+                cerrarModalFaltantes();
+                alert(`✓ Se agregaron ${sel.length} CP(s) a Pedidos y al Borrador de Grilla.`);
+            } catch (err) {
+                alert('No se pudo guardar en Sheets: ' + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = '💾 Agregar seleccionadas a Pedidos + Borrador';
+            }
+        }
     </script>
 </body>
 </html>
