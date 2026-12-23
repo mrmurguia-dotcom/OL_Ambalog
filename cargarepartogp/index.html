@@ -254,7 +254,7 @@
                             📥 Importar Grilla desde Reporte (Copiar y Pegar Tabla del Mail/Excel)
                         </h3>
                         <p class="text-[11px] text-amber-800">
-                            Las CP pendientes van directo al borrador. Las que no existan te abren un selector para elegir cuáles sumar a Pedidos.
+                            Si la CP existe en Pedidos, se toman <strong>bultos, peso, pallets y ID de cliente</strong> desde Pedidos. Si no existe, se abren para elegir cuáles sumar y se usan los datos del mail.
                         </p>
                     </div>
                     <div class="flex items-center gap-2">
@@ -492,7 +492,7 @@
                 <div>
                     <h3 class="text-lg font-black text-blue-900">⚠️ Cartas de Porte no encontradas en Pedidos Pendientes</h3>
                     <p class="text-xs text-slate-500 mt-0.5">
-                        Destildá las que tengan error de tipeo para no replicarlas. Podés editar el número de CP antes de agregar.
+                        Destildá las que tengan error de tipeo para no replicarlas. Podés editar el número de CP antes de agregar (se usarán peso/bultos del mail para estas altas).
                     </p>
                 </div>
                 <button onclick="cerrarModalFaltantes()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">✕</button>
@@ -579,6 +579,147 @@
             cargarPedidosServidor();
             renderizarPanelVehiculos();
         };
+
+        // Fallback seguro para portapapeles HTML
+        function fallbackCopyHTML(htmlContent) {
+            const temp = document.createElement('div');
+            temp.innerHTML = htmlContent;
+            temp.style.position = 'fixed';
+            temp.style.left = '-9999px';
+            document.body.appendChild(temp);
+            const range = document.createRange();
+            range.selectNodeContents(temp);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            try {
+                document.execCommand('copy');
+                alert("✓ Copiado al portapapeles.");
+            } catch (e) {
+                alert("No se pudo copiar automáticamente.");
+            }
+            sel.removeAllRanges();
+            document.body.removeChild(temp);
+        }
+
+        // Normalización de texto para cruce por Nombre Cliente (Col P / r[15])
+        function normalizarNombreCliente(str) {
+            return String(str || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toUpperCase()
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        // Construye un índice de CPs y Nombres de Cliente desde Pedidos (rawPedidos + cpsPendientesGrilla)
+        function construirIndicePedidosParaCruce() {
+            const porCP = new Map();
+            const porNombre = new Map();
+
+            const registrarFila = (r) => {
+                if (!Array.isArray(r)) return;
+                const idCliente = String(r[0] || '').trim();
+                const nombreCliente = String(r[15] || '').trim();
+                const nombreNorm = normalizarNombreCliente(nombreCliente);
+                const zona = String(r[16] || '').trim();
+                const canal = String(r[22] || '').trim();
+                const cp = String(r[24] || '').trim();
+                const bultos = Number(r[4]) || 0;
+                const peso = Number(r[12]) || 0;
+                const pallets = Number(r[3]) || 0;
+
+                if (nombreNorm && idCliente) {
+                    if (!porNombre.has(nombreNorm)) porNombre.set(nombreNorm, new Set());
+                    porNombre.get(nombreNorm).add(idCliente);
+                }
+
+                if (cp) {
+                    if (!porCP.has(cp)) {
+                        porCP.set(cp, {
+                            cp,
+                            bultos: 0,
+                            peso: 0,
+                            pallets: 0,
+                            clientesIds: new Set(),
+                            clientesNombres: new Set(),
+                            zona: zona,
+                            canal: canal
+                        });
+                    }
+                    const entry = porCP.get(cp);
+                    entry.bultos += bultos;
+                    entry.peso += peso;
+                    entry.pallets += pallets;
+                    if (idCliente) entry.clientesIds.add(idCliente);
+                    if (nombreCliente) entry.clientesNombres.add(nombreCliente);
+                    if (!entry.zona && zona) entry.zona = zona;
+                    if (!entry.canal && canal) entry.canal = canal;
+                }
+            };
+
+            rawPedidos.forEach(item => registrarFila(item.data));
+            cpsPendientesGrilla.forEach(item => registrarFila(item.data));
+
+            return { porCP, porNombre };
+        }
+
+        // Resuelve ID de cliente por coincidencia exacta de nombre normalizado en Col P
+        function resolverIdClientePorNombre(nombreMail, indice) {
+            const norm = normalizarNombreCliente(nombreMail);
+            if (!norm) return '';
+            const setIds = indice.porNombre.get(norm);
+            if (!setIds || setIds.size === 0) return '';
+            return Array.from(setIds).join(' / ');
+        }
+
+        // Calcula totales de Pedidos para una CP principal + complementos (si existen)
+        function calcularMetricasDesdePedidos(cpPrincipal, complementosCsv, indice) {
+            const cps = [cpPrincipal]
+                .concat(String(complementosCsv || '').split(','))
+                .map(c => c.trim())
+                .filter(Boolean);
+
+            let totalBultos = 0;
+            let totalPeso = 0;
+            let totalPallets = 0;
+            let encontradas = 0;
+            let faltantes = [];
+            let idsClientes = new Set();
+            let nombresClientes = new Set();
+            let zonaDetectada = '';
+            let canalDetectado = '';
+
+            cps.forEach(cp => {
+                const entry = indice.porCP.get(cp);
+                if (entry) {
+                    encontradas++;
+                    totalBultos += entry.bultos;
+                    totalPeso += entry.peso;
+                    totalPallets += entry.pallets;
+                    entry.clientesIds.forEach(id => idsClientes.add(id));
+                    entry.clientesNombres.forEach(nom => nombresClientes.add(nom));
+                    if (!zonaDetectada && entry.zona) zonaDetectada = entry.zona;
+                    if (!canalDetectado && entry.canal) canalDetectado = entry.canal;
+                } else {
+                    faltantes.push(cp);
+                }
+            });
+
+            return {
+                totalCps: cps.length,
+                encontradas,
+                faltantes,
+                existeEnPedidos: encontradas > 0 && faltantes.length === 0,
+                bultos: totalBultos,
+                peso: totalPeso,
+                pallets: totalPallets,
+                clientesIds: Array.from(idsClientes),
+                clientesNombres: Array.from(nombresClientes),
+                zona: zonaDetectada,
+                canal: canalDetectado
+            };
+        }
 
         function cambiarVistaTab(vista) {
             const btnAsignar = document.getElementById('tabBtnAsignar');
@@ -1265,18 +1406,45 @@
             }).join('');
         }
 
+        function recalcularDatosViajeActual() {
+            if (!viajeActual.cpPrincipal) {
+                viajeActual.datos = {};
+                return;
+            }
+            const base = mapaCPsPendientesGlobal[viajeActual.cpPrincipal];
+            if (!base) return;
+
+            let peso = base.peso;
+            let bultos = base.bultos;
+            let pallets = base.pallets;
+            let clientesSet = new Set(base.clientesSet || []);
+
+            viajeActual.complementos.forEach(compCp => {
+                const c = mapaCPsPendientesGlobal[compCp];
+                if (c) {
+                    peso += c.peso;
+                    bultos += c.bultos;
+                    pallets += c.pallets;
+                    (c.clientesSet || []).forEach(id => clientesSet.add(id));
+                }
+            });
+
+            viajeActual.datos = {
+                fechaPedido: base.fechaPedido,
+                fechaGrilla: document.getElementById('filtroFechaGrilla').value,
+                canal: base.canal,
+                cliente: base.cliente,
+                zona: base.zona,
+                peso,
+                bultos,
+                pallets,
+                numClientes: clientesSet.size
+            };
+        }
+
         function seleccionarCPParaGrilla(cp) {
             const c = mapaCPsPendientesGlobal[cp];
             if (!c) return;
-
-            const fechaPedido = c.fechaPedido;
-            const canal = c.canal;
-            const cliente = c.cliente;
-            const zona = c.zona;
-            const peso = c.peso;
-            const bultos = c.bultos;
-            const pallets = c.pallets;
-            const numClientes = c.clientesSet.size;
 
             if (viajeActual.cpPrincipal === cp) {
                 viajeActual.cpPrincipal = null;
@@ -1284,25 +1452,15 @@
                 viajeActual.datos = {};
             } else if (viajeActual.complementos.includes(cp)) {
                 viajeActual.complementos = viajeActual.complementos.filter(item => item !== cp);
-                viajeActual.datos.peso -= peso;
-                viajeActual.datos.bultos -= bultos;
-                viajeActual.datos.pallets -= pallets;
-                viajeActual.datos.numClientes -= numClientes;
+                recalcularDatosViajeActual();
             } else {
                 if (!viajeActual.cpPrincipal) {
                     viajeActual.cpPrincipal = cp;
-                    viajeActual.datos = {
-                        fechaPedido: fechaPedido,
-                        fechaGrilla: document.getElementById('filtroFechaGrilla').value,
-                        canal: canal, cliente: cliente, zona: zona, peso: peso, bultos: bultos, pallets: pallets, numClientes: numClientes
-                    };
+                    viajeActual.complementos = [];
                 } else {
                     viajeActual.complementos.push(cp);
-                    viajeActual.datos.peso += peso;
-                    viajeActual.datos.bultos += bultos;
-                    viajeActual.datos.pallets += pallets;
-                    viajeActual.datos.numClientes += numClientes;
                 }
+                recalcularDatosViajeActual();
             }
             actualizarTablaViaje();
             renderizarFranjasCP();
@@ -1352,6 +1510,7 @@
             if (!viajeActual.cpPrincipal) return alert("Primero seleccioná al menos una CP principal.");
             if (!viajeActual.vehiculoSeleccionado) return alert("Por favor asigná un tipo de vehículo haciendo click en los botones superiores.");
 
+            recalcularDatosViajeActual();
             const tipoViaje = (viajeActual.datos.numClientes > 1 || viajeActual.complementos.length > 0) ? "On Premise" : "Directo";
             viajeActual.datos.fechaGrilla = document.getElementById('filtroFechaGrilla').value;
 
@@ -1368,7 +1527,8 @@
                 cpComplementos: viajeActual.complementos.join(', '),
                 peso: viajeActual.datos.peso,
                 bultos: viajeActual.datos.bultos,
-                pallets: viajeActual.datos.pallets
+                pallets: viajeActual.datos.pallets,
+                origenDatos: 'PEDIDOS'
             });
 
             let usadas = [viajeActual.cpPrincipal, ...viajeActual.complementos];
@@ -1420,8 +1580,8 @@
 
         function quitarDelBorrador(index) {
             viajesBorrador.splice(index, 1);
-            cargarGrillaYCPs();
             renderizarBorradorGrilla();
+            renderizarPanelVehiculos();
         }
 
         let isSincronizandoGrilla = false;
@@ -1857,11 +2017,6 @@
             }, 1000);
         }
 
-        document.getElementById('filtroFechaGrilla').valueAsDate = hoy;
-        document.getElementById('filtroFechaHojaRuta').valueAsDate = hoy;
-        document.getElementById('filtroFechaGrilla').addEventListener('change', () => { renderizarTablaGrillaRegistrada(); });
-        document.getElementById('filtroFechaHojaRuta').addEventListener('change', () => { cargarHojasDeRutaProgramadas(); });
-
         // --- IMPORTACIÓN DE GRILLA DESDE REPORTE (MAIL / EXCEL) ---
         let candidatosFaltantes = [];
 
@@ -1910,18 +2065,10 @@
             const filas = extraerFilasReporte(rawText);
             if (filas.length === 0) return alert('No se pudieron detectar filas válidas.');
 
-            const cpsPendientesSet = new Set(
-                cpsPendientesGrilla.map(item => String(item.data?.[24] || '').trim()).filter(Boolean)
-            );
-            const cpsRegistradasSet = new Set();
-            grillaRegistrada.forEach(g => {
-                if (g.cpPrincipal) cpsRegistradasSet.add(String(g.cpPrincipal).trim());
-                if (g.cpComplementos) {
-                    g.cpComplementos.split(',').forEach(c => { if (c.trim()) cpsRegistradasSet.add(c.trim()); });
-                }
-            });
+            const indice = construirIndicePedidosParaCruce();
 
             let agregadasAlBorrador = 0;
+            let cruzadasConPedidos = 0;
             candidatosFaltantes = [];
 
             filas.forEach(cols => {
@@ -1929,39 +2076,65 @@
                 if (col0.includes('fecha') && cols.some(c => /carta de porte/i.test(c))) return;
 
                 const fechaGrilla = normalizarFechaReporte(cols[0]);
-                const canal = (cols[1] || 'MAYORISTA').trim().toUpperCase();
-                const tipoViaje = (cols[2] || 'DIRECTO').trim().toUpperCase();
-                const cliente = (cols[3] || '').trim();
-                const zona = (cols[4] || '').trim();
+                const canalMail = (cols[1] || 'MAYORISTA').trim().toUpperCase();
+                const tipoViajeMail = (cols[2] || '').trim().toUpperCase();
+                const clienteMail = (cols[3] || '').trim();
+                const zonaMail = (cols[4] || '').trim();
                 const cpPrincipal = (cols[5] || '').trim();
                 const complemento = (cols[6] || '').replace(/\s*\/\s*/g, ', ').trim();
                 const vehiculo = (cols[7] || 'CHASIS').trim().toUpperCase();
-                const peso = parsearNumeroReporte(cols[8]);
-                const bultos = parsearNumeroReporte(cols[9]);
+                const pesoMail = parsearNumeroReporte(cols[8]);
+                const bultosMail = parsearNumeroReporte(cols[9]);
 
                 if (!cpPrincipal) return;
 
-                const viajeObj = {
-                    fechaGrilla,
-                    vuelta: vueltaSeleccionada,
-                    vehiculo: flotaConfig[vehiculo] ? vehiculo : 'CHASIS',
-                    fechaPedido: fechaGrilla,
-                    canal,
-                    tipoViaje: tipoViaje || (complemento ? 'On Premise' : 'Directo'),
-                    cliente,
-                    zona,
-                    cpPrincipal,
-                    cpComplementos: complemento,
-                    peso,
-                    bultos,
-                    pallets: 0
-                };
+                const metricasPedidos = calcularMetricasDesdePedidos(cpPrincipal, complemento, indice);
+                const idClienteMatch = metricasPedidos.clientesIds.length > 0
+                    ? metricasPedidos.clientesIds.join(' / ')
+                    : resolverIdClientePorNombre(clienteMail, indice);
 
-                if (cpsPendientesSet.has(cpPrincipal) || cpsRegistradasSet.has(cpPrincipal)) {
+                if (metricasPedidos.existeEnPedidos) {
+                    const numClientes = metricasPedidos.clientesIds.length || (idClienteMatch ? 1 : 0);
+                    const tieneComplemento = Boolean(complemento.trim());
+                    const viajeObj = {
+                        fechaGrilla,
+                        vuelta: vueltaSeleccionada,
+                        vehiculo: flotaConfig[vehiculo] ? vehiculo : 'CHASIS',
+                        fechaPedido: fechaGrilla,
+                        canal: metricasPedidos.canal || canalMail,
+                        tipoViaje: tipoViajeMail || ((numClientes > 1 || tieneComplemento) ? 'On Premise' : 'Directo'),
+                        cliente: clienteMail || metricasPedidos.clientesNombres.join(' / '),
+                        clienteId: idClienteMatch,
+                        zona: metricasPedidos.zona || zonaMail,
+                        cpPrincipal,
+                        cpComplementos: complemento,
+                        peso: metricasPedidos.peso,
+                        bultos: metricasPedidos.bultos,
+                        pallets: metricasPedidos.pallets,
+                        origenDatos: 'PEDIDOS'
+                    };
                     viajesBorrador.push(viajeObj);
                     agregadasAlBorrador++;
+                    cruzadasConPedidos++;
                 } else {
-                    candidatosFaltantes.push(viajeObj);
+                    const viajeFaltante = {
+                        fechaGrilla,
+                        vuelta: vueltaSeleccionada,
+                        vehiculo: flotaConfig[vehiculo] ? vehiculo : 'CHASIS',
+                        fechaPedido: fechaGrilla,
+                        canal: canalMail,
+                        tipoViaje: tipoViajeMail || (complemento ? 'On Premise' : 'Directo'),
+                        cliente: clienteMail,
+                        clienteId: idClienteMatch,
+                        zona: zonaMail,
+                        cpPrincipal,
+                        cpComplementos: complemento,
+                        peso: metricasPedidos.encontradas > 0 ? metricasPedidos.peso : pesoMail,
+                        bultos: metricasPedidos.encontradas > 0 ? metricasPedidos.bultos : bultosMail,
+                        pallets: metricasPedidos.encontradas > 0 ? metricasPedidos.pallets : 0,
+                        origenDatos: metricasPedidos.encontradas > 0 ? 'PEDIDOS_PARCIAL' : 'MAIL'
+                    };
+                    candidatosFaltantes.push(viajeFaltante);
                 }
             });
 
@@ -1971,7 +2144,7 @@
             if (candidatosFaltantes.length > 0) {
                 abrirModalFaltantes();
             } else {
-                alert(`✓ Se agregaron ${agregadasAlBorrador} viaje(s) al borrador. Todas las CPs ya existían.`);
+                alert(`✓ Se agregaron ${agregadasAlBorrador} viaje(s) al borrador (${cruzadasConPedidos} con bultos, peso e ID de cliente tomados desde Pedidos).`);
             }
         }
 
@@ -1985,7 +2158,7 @@
                     </td>
                     <td class="p-2">${item.fechaGrilla}</td>
                     <td class="p-2 font-semibold">${item.canal}</td>
-                    <td class="p-2">${item.cliente}</td>
+                    <td class="p-2">${item.cliente} ${item.clienteId ? `<span class="text-[10px] text-emerald-700 font-bold">(ID: ${item.clienteId})</span>` : ''}</td>
                     <td class="p-2">${item.zona}</td>
                     <td class="p-2">
                         <input type="text" id="cpEdit_${idx}" value="${item.cpPrincipal}" class="w-28 p-1 border border-slate-300 rounded font-bold text-blue-900">
@@ -2012,13 +2185,28 @@
         }
 
         function obtenerFaltantesSeleccionados() {
+            const indice = construirIndicePedidosParaCruce();
             const seleccionados = [];
             document.querySelectorAll('.chkFaltante:checked').forEach(chk => {
                 const idx = Number(chk.dataset.idx);
                 const base = candidatosFaltantes[idx];
                 const cpCorregida = (document.getElementById(`cpEdit_${idx}`)?.value || base.cpPrincipal).trim();
                 if (!cpCorregida) return;
-                seleccionados.push({ ...base, cpPrincipal: cpCorregida });
+
+                const metricas = calcularMetricasDesdePedidos(cpCorregida, base.cpComplementos, indice);
+                const clienteId = metricas.clientesIds.length > 0
+                    ? metricas.clientesIds.join(' / ')
+                    : (base.clienteId || resolverIdClientePorNombre(base.cliente, indice));
+
+                seleccionados.push({
+                    ...base,
+                    cpPrincipal: cpCorregida,
+                    clienteId,
+                    bultos: metricas.existeEnPedidos ? metricas.bultos : base.bultos,
+                    peso: metricas.existeEnPedidos ? metricas.peso : base.peso,
+                    pallets: metricas.existeEnPedidos ? metricas.pallets : base.pallets,
+                    origenDatos: metricas.existeEnPedidos ? 'PEDIDOS' : 'MAIL'
+                });
             });
             return seleccionados;
         }
