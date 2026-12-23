@@ -127,6 +127,7 @@
                             <th class="p-3 text-center">Peso</th>
                             <th class="p-3 text-center">Bultos</th>
                             <th class="p-3 text-center">Pallets s/ JDE</th>
+                            <th class="p-3 text-center">Clientes</th>
                             <th class="p-3 text-center">Bultos Rechazados</th>
                             <th class="p-3">Salida</th>
                             <th class="p-3">Llegada / Novedad</th>
@@ -134,7 +135,7 @@
                         </tr>
                     </thead>
                     <tbody id="tbodyLogistica" class="divide-y divide-slate-100 text-slate-800">
-                        <tr><td colspan="15" class="p-6 text-center text-slate-400 italic">Seleccioná fecha(s) y hacé click en Consultar.</td></tr>
+                        <tr><td colspan="16" class="p-6 text-center text-slate-400 italic">Seleccioná fecha(s) y hacé click en Consultar.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -402,6 +403,38 @@ async function cargarPedidosParaFechas(f1, f2) {
     return acum;
 }
 
+function contarClientesUnicosDeCPs(cpsLista) {
+    const cpsSet = new Set((cpsLista || []).map(c => String(c || '').trim()).filter(Boolean));
+    if (cpsSet.size === 0) return 0;
+
+    const clientesSet = new Set();
+    let encontroEnPedidos = false;
+
+    pedidosGlobal.forEach(p => {
+        const data = p.data || [];
+        const cpPed = String(data[24] || '').trim();
+        if (cpsSet.has(cpPed)) {
+            encontroEnPedidos = true;
+            const nroCliente = String(data[0] || '').trim();
+            if (nroCliente) clientesSet.add(nroCliente);
+        }
+    });
+
+    if (encontroEnPedidos) {
+        return clientesSet.size;
+    }
+
+    // Fallback: si no hubo coincidencia en pedidosGlobal, usar clientes de documentosGlobal para esas CPs
+    documentosGlobal.forEach(d => {
+        if (cpsSet.has(String(d.cp || '').trim())) {
+            const cli = String(d.cliente || '').trim();
+            if (cli && cli !== 'N/A') clientesSet.add(cli);
+        }
+    });
+
+    return clientesSet.size;
+}
+
 function calcularLitrosDeCPs(cpsLista, bultosProg, bultosFact) {
     let cpsSet = new Set(cpsLista.map(c => String(c || '').trim()).filter(Boolean));
     let litrosPedidos = 0;
@@ -494,7 +527,7 @@ async function ejecutarConsultaLogistica() {
     
     btnConsultar.disabled = true;
     btnConsultar.innerText = "⏳ Consultando...";
-    tbody.innerHTML = `<tr><td colspan="15" class="p-8 text-center text-blue-900 font-bold italic animate-pulse">🔄 Consultando datos y descargando novedades del servidor, por favor espere...</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="16" class="p-8 text-center text-blue-900 font-bold italic animate-pulse">🔄 Consultando datos y descargando novedades del servidor, por favor espere...</td></tr>`;
 
     try {
         const f1 = document.getElementById('logFecha1').value;
@@ -580,7 +613,7 @@ async function ejecutarConsultaLogistica() {
 
     } catch (err) {
         console.error("Error al consultar datos:", err);
-        tbody.innerHTML = `<tr><td colspan="15" class="p-6 text-center text-red-600 font-bold">❌ Error al conectar con el servidor. Intente nuevamente.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="16" class="p-6 text-center text-red-600 font-bold">❌ Error al conectar con el servidor. Intente nuevamente.</td></tr>`;
     } finally {
         btnConsultar.disabled = false;
         btnConsultar.innerText = "🔍 Consultar";
@@ -624,7 +657,7 @@ function renderizarLogisticaConDatosFiltrados(filtrados) {
     }
 
     if (filtrados.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="15" class="p-6 text-center text-slate-400 italic">No hay registros para la fecha o filtros seleccionados.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="16" class="p-6 text-center text-slate-400 italic">No hay registros para la fecha o filtros seleccionados.</td></tr>`;
         document.getElementById('logTotalProg').innerText = '0';
         document.getElementById('logTotalFact').innerText = '0';
         document.getElementById('logTotalEntregados').innerText = '0';
@@ -723,6 +756,7 @@ function renderizarLogisticaConDatosFiltrados(filtrados) {
                 <td class="p-3 text-center">${pesoVal}</td>
                 <td class="p-3 text-center font-bold">${bultosProg}</td>
                 <td class="p-3 text-center">${palletsVal}</td>
+                <td class="p-3 text-center font-bold text-slate-800">${contarClientesUnicosDeCPs(cpsDeFila)}</td>
                 <td class="p-3 text-center font-bold text-red-600">${rechazosCP}</td>
                 <td class="p-3">${badgeSalida}</td>
                 <td class="p-3">${badgeLlegada}</td>
