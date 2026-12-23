@@ -424,7 +424,6 @@ function contarClientesUnicosDeCPs(cpsLista) {
         return clientesSet.size;
     }
 
-    // Fallback: si no hubo coincidencia en pedidosGlobal, usar clientes de documentosGlobal para esas CPs
     documentosGlobal.forEach(d => {
         if (cpsSet.has(String(d.cp || '').trim())) {
             const cli = String(d.cliente || '').trim();
@@ -434,7 +433,6 @@ function contarClientesUnicosDeCPs(cpsLista) {
 
     return clientesSet.size;
 }
-
 function calcularLitrosDeCPs(cpsLista, bultosProg, bultosFact) {
     let cpsSet = new Set(cpsLista.map(c => String(c || '').trim()).filter(Boolean));
     let litrosPedidos = 0;
