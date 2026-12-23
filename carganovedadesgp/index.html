@@ -31,10 +31,35 @@
                 <span id="contadorViajes" class="text-xs font-bold text-blue-900 ml-2"></span>
             </h2>
         </div>
+        <div id="barraMasivaNovedades" class="hidden flex-wrap items-center justify-between gap-3 bg-blue-50 border border-blue-200 rounded-2xl px-4 py-3 text-xs">
+            <div class="flex items-center gap-2 font-bold text-blue-950">
+                <span id="contadorSeleccionadosViajes">0 seleccionados</span>
+                <button type="button" onclick="limpiarSeleccionViajes()" class="text-slate-500 hover:text-slate-800 underline font-semibold ml-1">Limpiar</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <select id="masivoSalidaEstado" onchange="toggleMasivoMotivoSalida()" class="p-2 rounded-xl border border-slate-300 font-bold bg-white text-slate-800 outline-none">
+                    <option value="">-- Salida masiva (no cambiar) --</option>
+                    <option value="SALIO">🟢 Salió</option>
+                    <option value="NO_SALIO">🔴 No Salió</option>
+                    <option value="ENTREGADO">🔵 Entregado</option>
+                </select>
+                <input type="text" id="masivoSalidaMotivo" placeholder="Motivo no salió..." class="hidden p-2 rounded-xl border border-red-300 bg-red-50 text-red-900 font-semibold outline-none w-44">
+                <select id="masivoLlegadaEstado" class="p-2 rounded-xl border border-slate-300 font-bold bg-white text-slate-800 outline-none">
+                    <option value="">-- Llegada masiva (no cambiar) --</option>
+                    <option value="terminado (sin novedad)">🟢 Terminado (sin novedad)</option>
+                    <option value="terminado (con novedad)">🟠 Terminado (con novedad)</option>
+                    <option value="sin finalizar (con novedad)">🔴 Sin finalizar (con novedad)</option>
+                </select>
+                <button type="button" onclick="aplicarNovedadesMasivas()" class="bg-blue-900 hover:bg-black text-white font-black px-4 py-2 rounded-xl shadow transition-all">
+                    ⚡ Aplicar a seleccionados
+                </button>
+            </div>
+        </div>
         <div class="overflow-x-auto border border-slate-200 rounded-2xl bg-white shadow-sm max-h-[550px]">
             <table class="w-full text-left border-collapse text-xs font-sans">
                 <thead class="bg-slate-800 text-white font-bold sticky top-0">
                     <tr>
+                        <th class="p-3 text-center w-10"><input type="checkbox" id="chkAllViajes" onchange="toggleSeleccionarTodosViajes(this)" title="Seleccionar todos"></th>
                         <th class="p-3">Fecha Grilla</th><th class="p-3">Vuelta</th><th class="p-3">Vehículo</th>
                         <th class="p-3">Canal</th><th class="p-3">Tipo Viaje</th><th class="p-3">Cliente Principal</th>
                         <th class="p-3">Zona</th><th class="p-3">CP Principal</th><th class="p-3">CP Complemento</th>
@@ -43,7 +68,7 @@
                     </tr>
                 </thead>
                 <tbody id="tbodyNovedades" class="divide-y divide-slate-100 text-slate-800">
-                    <tr class="text-slate-400 italic"><td colspan="15" class="p-6 text-center">Cargando viajes desde el servidor...</td></tr>
+                    <tr class="text-slate-400 italic"><td colspan="16" class="p-6 text-center">Cargando viajes desde el servidor...</td></tr>
                 </tbody>
             </table>
         </div>
@@ -84,6 +109,7 @@ const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyF9e6gme3wHTVO_Roo
 const WEB_APP_FC_URL = "https://script.google.com/macros/s/AKfycbzlPL8lhl8n_H2kioGd4CmBRrEG2X9mpa83eo0XgsMIbnxFD9ppAvWS7yT0NqKfNB-KLA/exec";
 
 let viajesNovedades = [];
+let seleccionadosViajesSet = new Set();
 let estadoNovedadesMap = {};
 let cpActualAbierta = null;
 let cpPrincipalActualGlobal = '';
@@ -186,7 +212,7 @@ window.onload = () => { cargarGrillaNovedades(); };
 async function cargarGrillaNovedades() {
     const fechaInput = document.getElementById('filtroFechaNovedades').value;
     const tbody = document.getElementById('tbodyNovedades');
-    tbody.innerHTML = `<tr><td colspan="15" class="p-6 text-center text-slate-500 italic">Consultando viajes y novedades registradas...</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="16" class="p-6 text-center text-slate-500 italic">Consultando viajes y novedades registradas...</td></tr>`;
     try {
         const resp = await fetch(WEB_APP_URL, {
             method: 'POST',
@@ -196,16 +222,17 @@ async function cargarGrillaNovedades() {
         if (res.status === "success") {
             const grilla = res.grilla || [];
             viajesNovedades = grilla.filter(g => String(g.fechaGrilla).trim() === String(fechaInput).trim());
+            seleccionadosViajesSet.clear();
             
             await preCargarDocumentosViajes();
 
             renderizarTablaNovedades();
         } else {
-            tbody.innerHTML = `<tr><td colspan="15" class="p-6 text-center text-red-500 font-bold">Error al obtener datos del servidor.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="16" class="p-6 text-center text-red-500 font-bold">Error al obtener datos del servidor.</td></tr>`;
         }
     } catch (err) {
         console.error("Error:", err);
-        tbody.innerHTML = `<tr><td colspan="15" class="p-6 text-center text-red-500 font-bold">Error de conexión con el servidor.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="16" class="p-6 text-center text-red-500 font-bold">Error de conexión con el servidor.</td></tr>`;
     }
 }
 
@@ -280,7 +307,7 @@ function renderizarTablaNovedades() {
     }
 
     if (viajesNovedades.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="15" class="p-6 text-center text-slate-400 italic">No hay viajes registrados para la fecha seleccionada.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="16" class="p-6 text-center text-slate-400 italic">No hay viajes registrados para la fecha seleccionada.</td></tr>`;
         return;
     }
 
@@ -299,8 +326,10 @@ function renderizarTablaNovedades() {
         let cpCompRaw = String(v.cpComplementos || '').trim();
         let cpCompVal = (cpCompRaw === '' || cpCompRaw.toLowerCase() === 'ninguna') ? '' : cpCompRaw;
 
+        const checkedViaje = seleccionadosViajesSet.has(String(cpKey)) ? 'checked' : '';
         return `
-        <tr class="hover:bg-slate-50 border-b border-slate-100">
+        <tr class="hover:bg-slate-50 border-b border-slate-100 ${checkedViaje ? 'bg-blue-50/50' : ''}">
+            <td class="p-3 text-center"><input type="checkbox" class="chkViajeItem" value="${cpKey}" ${checkedViaje} onchange="toggleSeleccionViaje('${cpKey}', this.checked)"></td>
             <td class="p-3">${v.fechaGrilla}</td>
             <td class="p-3 font-black text-indigo-950">${v.vuelta || '1RA VUELTA'}</td>
             <td class="p-3 font-bold text-indigo-900">${v.tipoVehiculo || 'N/A'}</td>
@@ -335,6 +364,99 @@ function renderizarTablaNovedades() {
             </td>
         </tr>`;
     }).join('');
+    actualizarBarraMasivaViajes();
+}
+
+function toggleSeleccionViaje(cpKey, checked) {
+    const key = String(cpKey);
+    if (checked) seleccionadosViajesSet.add(key);
+    else seleccionadosViajesSet.delete(key);
+    actualizarBarraMasivaViajes();
+}
+
+function toggleSeleccionarTodosViajes(chkMaster) {
+    seleccionadosViajesSet.clear();
+    if (chkMaster.checked) {
+        viajesNovedades.forEach((v, idx) => seleccionadosViajesSet.add(String(v.cpPrincipal || idx)));
+    }
+    renderizarTablaNovedades();
+}
+
+function limpiarSeleccionViajes() {
+    seleccionadosViajesSet.clear();
+    renderizarTablaNovedades();
+}
+
+function actualizarBarraMasivaViajes() {
+    const barra = document.getElementById('barraMasivaNovedades');
+    const contador = document.getElementById('contadorSeleccionadosViajes');
+    const chkMaster = document.getElementById('chkAllViajes');
+    const total = seleccionadosViajesSet.size;
+
+    if (barra) {
+        barra.classList.toggle('hidden', total === 0);
+        barra.classList.toggle('flex', total > 0);
+    }
+    if (contador) {
+        contador.innerText = `${total} seleccionado${total === 1 ? '' : 's'}`;
+    }
+    if (chkMaster) {
+        chkMaster.checked = viajesNovedades.length > 0 && total === viajesNovedades.length;
+        chkMaster.indeterminate = total > 0 && total < viajesNovedades.length;
+    }
+}
+
+function toggleMasivoMotivoSalida() {
+    const sel = document.getElementById('masivoSalidaEstado');
+    const inp = document.getElementById('masivoSalidaMotivo');
+    if (!sel || !inp) return;
+    inp.classList.toggle('hidden', sel.value !== 'NO_SALIO');
+}
+
+function aplicarNovedadesMasivas() {
+    if (seleccionadosViajesSet.size === 0) {
+        alert('Seleccioná al menos una línea para aplicar cambios masivos.');
+        return;
+    }
+    const salidaSel = document.getElementById('masivoSalidaEstado').value;
+    const motivoInp = document.getElementById('masivoSalidaMotivo').value.trim();
+    const llegadaSel = document.getElementById('masivoLlegadaEstado').value;
+
+    if (!salidaSel && !llegadaSel) {
+        alert('Elegí un estado de Salida o de Llegada para aplicar.');
+        return;
+    }
+
+    let aplicados = 0;
+    viajesNovedades.forEach((v, idx) => {
+        const cpKey = String(v.cpPrincipal || idx);
+        if (!seleccionadosViajesSet.has(cpKey)) return;
+
+        if (!estadoNovedadesMap[cpKey]) {
+            estadoNovedadesMap[cpKey] = {
+                salidaEstado: v.salidaEstado || '',
+                salidaMotivo: v.salidaMotivo || '',
+                llegadaEstado: v.llegadaEstado || '',
+                documentosSeleccionados: {}
+            };
+        }
+
+        if (salidaSel) {
+            estadoNovedadesMap[cpKey].salidaEstado = salidaSel;
+            if (salidaSel === 'NO_SALIO') {
+                if (motivoInp) estadoNovedadesMap[cpKey].salidaMotivo = motivoInp;
+            } else {
+                estadoNovedadesMap[cpKey].salidaMotivo = '';
+            }
+        }
+        if (llegadaSel) {
+            estadoNovedadesMap[cpKey].llegadaEstado = llegadaSel;
+        }
+        aplicados++;
+    });
+
+    renderizarTablaNovedades();
+    alert(`✓ Novedades aplicadas a ${aplicados} línea${aplicados === 1 ? '' : 's'}. Recordá presionar "SINCRONIZAR NOVEDADES" para guardar.`);
 }
 
 function clicDetalleBtn(btn) {
