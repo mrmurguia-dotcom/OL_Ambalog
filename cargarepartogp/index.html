@@ -612,6 +612,31 @@
                 .trim();
         }
 
+        // Normalización estándar de Carta de Porte (CP)
+        function normalizarCP(val) {
+            let s = String(val || '').trim().toUpperCase().replace(/\s+/g, '');
+            if (!s) return '';
+            // Si el usuario ingresó solo 5 dígitos (ej. 11529), anteponer prefijo 101-
+            if (/^\d{5}$/.test(s)) {
+                return `101-${s}`;
+            }
+            return s;
+        }
+
+        // Normalización de lista CSV de CPs complementarias
+        function normalizarComplementosCSV(raw) {
+            return String(raw || '')
+                .split(/[,;/]+/)
+                .map(c => normalizarCP(c))
+                .filter(Boolean)
+                .join(', ');
+        }
+
+        // Valida patrón estándar 101-XXXXX
+        function esFormatoCPValido(cp) {
+            return /^101-\d{5}$/.test(String(cp || '').trim());
+        }
+
         // Construye un índice de CPs y Nombres de Cliente desde Pedidos (rawPedidos + cpsPendientesGrilla)
         function construirIndicePedidosParaCruce() {
             const porCP = new Map();
@@ -624,7 +649,7 @@
                 const nombreNorm = normalizarNombreCliente(nombreCliente);
                 const zona = String(r[16] || '').trim();
                 const canal = String(r[22] || '').trim();
-                const cp = String(r[24] || '').trim();
+                const cp = normalizarCP(r[24]);
                 const bultos = Number(r[4]) || 0;
                 const peso = Number(r[12]) || 0;
                 const pallets = Number(r[3]) || 0;
@@ -676,8 +701,8 @@
         // Calcula totales de Pedidos para una CP principal + complementos (si existen)
         function calcularMetricasDesdePedidos(cpPrincipal, complementosCsv, indice) {
             const cps = [cpPrincipal]
-                .concat(String(complementosCsv || '').split(','))
-                .map(c => c.trim())
+                .concat(String(complementosCsv || '').split(/[,;/]+/))
+                .map(c => normalizarCP(c))
                 .filter(Boolean);
 
             let totalBultos = 0;
@@ -814,7 +839,7 @@
                 if (canalSel !== 'TODOS' && canal !== canalSel) return;
 
                 const filaNum = item.filaReal;
-                const cpActual = cambiosCP[filaNum]?.cpNuevo !== undefined ? cambiosCP[filaNum].cpNuevo : String(r[24] || '').trim(); 
+                const cpActual = normalizarCP(cambiosCP[filaNum]?.cpNuevo !== undefined ? cambiosCP[filaNum].cpNuevo : r[24]); 
 
                 if (estadoCP === 'SIN_CP' && cpActual !== "") return;
                 if (estadoCP === 'CON_CP' && cpActual === "") return;
@@ -1123,11 +1148,22 @@
 
         function actualizarCPGrupo(idx, valor) {
             const grupo = gruposAgrupados[idx];
-            grupo.cp = valor.trim();
+            const cpNorm = normalizarCP(valor);
+            if (cpNorm && !esFormatoCPValido(cpNorm)) {
+                const confirmar = confirm(`La CP "${cpNorm}" no cumple el formato estándar 101-XXXXX.\n¿Querés guardarla igual como excepción?`);
+                if (!confirmar) {
+                    renderizarTablaGrupos();
+                    return;
+                }
+            }
+            grupo.cp = cpNorm;
             grupo.filasReales.forEach(fNum => {
                 if (!cambiosCP[fNum]) cambiosCP[fNum] = {};
-                cambiosCP[fNum].cpNuevo = valor.trim();
+                cambiosCP[fNum].cpNuevo = cpNorm;
             });
+            if (cpNorm !== String(valor || '').trim()) {
+                renderizarTablaGrupos();
+            }
         }
 
         function actualizarNovedadGrupo(idx, valor) {
@@ -1140,24 +1176,51 @@
         }
 
         function aplicarCPMasivo() {
-            const cpVal = document.getElementById('inputCPMasivo').value.trim();
+            const rawVal = document.getElementById('inputCPMasivo').value.trim();
+            const cpVal = normalizarCP(rawVal);
             if (!cpVal) return alert("Ingresá un número de CP.");
+            if (!esFormatoCPValido(cpVal)) {
+                const confirmar = confirm(`La CP "${cpVal}" no cumple el formato estándar 101-XXXXX.\n¿Querés aplicarla igual como excepción?`);
+                if (!confirmar) return;
+            }
             const seleccionados = document.querySelectorAll('.chkGrupo:checked');
             if (seleccionados.length === 0) return alert("Seleccioná al menos un grupo.");
-            seleccionados.forEach(chk => actualizarCPGrupo(Number(chk.value), cpVal));
+            seleccionados.forEach(chk => {
+                const grupo = gruposAgrupados[Number(chk.value)];
+                if (!grupo) return;
+                grupo.cp = cpVal;
+                grupo.filasReales.forEach(fNum => {
+                    if (!cambiosCP[fNum]) cambiosCP[fNum] = {};
+                    cambiosCP[fNum].cpNuevo = cpVal;
+                });
+            });
             document.getElementById('inputCPMasivo').value = '';
             renderizarTablaGrupos();
-            alert(`✓ CP ${cpVal} aplicado de forma masiva.`);
+            alert(`✓ CP ${cpVal} aplicada de forma masiva.`);
         }
 
         async function sincronizarCambiosCP() {
             const fechaInput = document.getElementById('filtroFecha').value;
             const [y, m, d] = fechaInput.split('-');
             const listaCambios = Object.keys(cambiosCP).map(fNum => ({
-                filaReal: Number(fNum), cpNuevo: cambiosCP[fNum].cpNuevo, novedad: cambiosCP[fNum].novedad
+                filaReal: Number(fNum),
+                cpNuevo: cambiosCP[fNum].cpNuevo !== undefined ? normalizarCP(cambiosCP[fNum].cpNuevo) : undefined,
+                novedad: cambiosCP[fNum].novedad
             }));
 
             if (listaCambios.length === 0) return alert("No hay cambios pendientes.");
+
+            const cpsInvalidas = [...new Set(
+                listaCambios
+                    .map(c => c.cpNuevo)
+                    .filter(cp => cp && !esFormatoCPValido(cp))
+            )];
+            if (cpsInvalidas.length > 0) {
+                const confirmar = confirm(
+                    `Las siguientes CPs no cumplen el formato estándar 101-XXXXX:\n${cpsInvalidas.join(', ')}\n\n¿Confirmás que son excepciones reales y querés sincronizarlas igual?`
+                );
+                if (!confirmar) return;
+            }
             const btn = document.getElementById('btnSyncCP');
             btn.innerText = "GUARDANDO...";
             btn.disabled = true;
@@ -1185,16 +1248,17 @@
                 ]);
 
                 const resPend = await respPend.json();
-                if (resPend.status === "success") {
-                    cpsPendientesGrilla = resPend.pendientes;
-                    renderizarFranjasCP();
-                }
-
                 const resGrilla = await respGrilla.json();
+
                 if (resGrilla.status === "success") {
                     grillaRegistrada = resGrilla.grilla;
-                    renderizarTablaGrillaRegistrada();
                 }
+                if (resPend.status === "success") {
+                    cpsPendientesGrilla = resPend.pendientes;
+                }
+
+                renderizarFranjasCP();
+                renderizarTablaGrillaRegistrada();
                 renderizarPanelVehiculos();
             } catch (err) { console.error("Error al cargar datos de grilla:", err); }
         }
@@ -1294,10 +1358,26 @@
             let cpAgrupados = {};
             mapaCPsPendientesGlobal = {};
 
+            const cpsYaRegistradas = new Set();
+            grillaRegistrada.forEach(g => {
+                if (g.cpPrincipal) cpsYaRegistradas.add(normalizarCP(g.cpPrincipal));
+                String(g.cpComplementos || '').split(/[,;/]+/).forEach(c => {
+                    const norm = normalizarCP(c);
+                    if (norm) cpsYaRegistradas.add(norm);
+                });
+            });
+            viajesBorrador.forEach(v => {
+                if (v.cpPrincipal) cpsYaRegistradas.add(normalizarCP(v.cpPrincipal));
+                String(v.cpComplementos || '').split(/[,;/]+/).forEach(c => {
+                    const norm = normalizarCP(c);
+                    if (norm) cpsYaRegistradas.add(norm);
+                });
+            });
+
             cpsPendientesGrilla.forEach(item => {
                 const r = item.data;
-                const cp = String(r[24] || '').trim(); 
-                if (!cp) return;
+                const cp = normalizarCP(r[24]); 
+                if (!cp || cpsYaRegistradas.has(cp)) return;
 
                 const fechaOrig = item.fechaPedido || "Sin_Fecha";
                 const vehiculoNombre = String(r[26] || 'Sin Vehículo').trim(); 
@@ -1443,6 +1523,7 @@
         }
 
         function seleccionarCPParaGrilla(cp) {
+            cp = normalizarCP(cp);
             const c = mapaCPsPendientesGlobal[cp];
             if (!c) return;
 
@@ -1532,7 +1613,7 @@
             });
 
             let usadas = [viajeActual.cpPrincipal, ...viajeActual.complementos];
-            cpsPendientesGrilla = cpsPendientesGrilla.filter(item => !usadas.includes(String(item.data[24] || '').trim()));
+            // Las tarjetas se ocultan automáticamente en renderizarFranjasCP() según viajesBorrador y grillaRegistrada.
 
             viajeActual = { cpPrincipal: null, complementos: [], vehiculoSeleccionado: null, vuelta: vueltaSeleccionada, datos: {} };
             actualizarTablaViaje();
@@ -1581,6 +1662,7 @@
         function quitarDelBorrador(index) {
             viajesBorrador.splice(index, 1);
             renderizarBorradorGrilla();
+            renderizarFranjasCP();
             renderizarPanelVehiculos();
         }
 
@@ -2080,8 +2162,8 @@
                 const tipoViajeMail = (cols[2] || '').trim().toUpperCase();
                 const clienteMail = (cols[3] || '').trim();
                 const zonaMail = (cols[4] || '').trim();
-                const cpPrincipal = (cols[5] || '').trim();
-                const complemento = (cols[6] || '').replace(/\s*\/\s*/g, ', ').trim();
+                const cpPrincipal = normalizarCP(cols[5]);
+                const complemento = normalizarComplementosCSV(cols[6]);
                 const vehiculo = (cols[7] || 'CHASIS').trim().toUpperCase();
                 const pesoMail = parsearNumeroReporte(cols[8]);
                 const bultosMail = parsearNumeroReporte(cols[9]);
@@ -2190,7 +2272,7 @@
             document.querySelectorAll('.chkFaltante:checked').forEach(chk => {
                 const idx = Number(chk.dataset.idx);
                 const base = candidatosFaltantes[idx];
-                const cpCorregida = (document.getElementById(`cpEdit_${idx}`)?.value || base.cpPrincipal).trim();
+                const cpCorregida = normalizarCP(document.getElementById(`cpEdit_${idx}`)?.value || base.cpPrincipal);
                 if (!cpCorregida) return;
 
                 const metricas = calcularMetricasDesdePedidos(cpCorregida, base.cpComplementos, indice);
