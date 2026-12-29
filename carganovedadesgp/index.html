@@ -113,6 +113,7 @@
 <script>
 const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyF9e6gme3wHTVO_RooY_xqbK9VFciCZ0jejU2Vmh9o1OUEKwzmn1WxERq7hFBo0Oo2/exec";
 const WEB_APP_FC_URL = "https://script.google.com/macros/s/AKfycbzlPL8lhl8n_H2kioGd4CmBRrEG2X9mpa83eo0XgsMIbnxFD9ppAvWS7yT0NqKfNB-KLA/exec";
+const STORAGE_LOCAL_NOVEDADES_KEY = 'NovedadesGP_Local_Fletero_Motivo2_v1';
 
 let viajesNovedades = [];
 let seleccionadosViajesSet = new Set();
@@ -122,6 +123,71 @@ let cpPrincipalActualGlobal = '';
 let documentosActualesCP = [];
 window.todosLosDocumentosMap = {};
 window.totalesClientePorViajeMap = {};
+
+function leerStorageLocalNovedades() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_LOCAL_NOVEDADES_KEY) || '{}') || {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function guardarStorageLocalNovedades(obj) {
+    try {
+        localStorage.setItem(STORAGE_LOCAL_NOVEDADES_KEY, JSON.stringify(obj));
+    } catch (e) {
+        console.error('No se pudo guardar en localStorage:', e);
+    }
+}
+
+function persistirLocalViaje(cpKey, fechaGrilla) {
+    const store = leerStorageLocalNovedades();
+    const k = `${fechaGrilla || ''}__${cpKey}`;
+    const est = estadoNovedadesMap[cpKey] || {};
+    const motivos2 = {};
+    if (est.documentosSeleccionados) {
+        Object.keys(est.documentosSeleccionados).forEach(nroDoc => {
+            const d = est.documentosSeleccionados[nroDoc];
+            if (d && d.motivo2) motivos2[nroDoc] = d.motivo2;
+        });
+    }
+    store[k] = {
+        fletero: est.fletero || '',
+        motivos2
+    };
+    guardarStorageLocalNovedades(store);
+}
+
+function aplicarLocalViaje(cpKey, fechaGrilla) {
+    const store = leerStorageLocalNovedades();
+    const k = `${fechaGrilla || ''}__${cpKey}`;
+    const localData = store[k];
+    if (!localData || !estadoNovedadesMap[cpKey]) return;
+
+    if (localData.fletero && !estadoNovedadesMap[cpKey].fletero) {
+        estadoNovedadesMap[cpKey].fletero = localData.fletero;
+    }
+    if (localData.motivos2) {
+        if (!estadoNovedadesMap[cpKey].documentosSeleccionados) {
+            estadoNovedadesMap[cpKey].documentosSeleccionados = {};
+        }
+        Object.keys(localData.motivos2).forEach(nroDoc => {
+            if (!estadoNovedadesMap[cpKey].documentosSeleccionados[nroDoc]) {
+                estadoNovedadesMap[cpKey].documentosSeleccionados[nroDoc] = {
+                    seleccionado: true,
+                    motivo: '',
+                    motivo2: localData.motivos2[nroDoc],
+                    observacion: '',
+                    bultosRechazados: '',
+                    fotoLink: '',
+                    audioLink: ''
+                };
+            } else if (!estadoNovedadesMap[cpKey].documentosSeleccionados[nroDoc].motivo2) {
+                estadoNovedadesMap[cpKey].documentosSeleccionados[nroDoc].motivo2 = localData.motivos2[nroDoc];
+            }
+        });
+    }
+}
 
 // Cola local de archivos de PC (IndexedDB)
 const DB_ARCHIVOS_NOMBRE = 'NovedadesRepartoArchivos';
@@ -262,6 +328,7 @@ async function preCargarDocumentosViajes() {
                 documentosSeleccionados: {}
             };
         }
+        aplicarLocalViaje(cpKey, v.fechaGrilla);
 
         if (!window.totalesClientePorViajeMap[cpKey]) {
             window.totalesClientePorViajeMap[cpKey] = {};
@@ -349,6 +416,7 @@ function renderizarTablaNovedades() {
                 documentosSeleccionados: {}
             };
         }
+        aplicarLocalViaje(cpKey, v.fechaGrilla);
         const est = estadoNovedadesMap[cpKey];
         
         let cpCompRaw = String(v.cpComplementos || '').trim();
@@ -531,12 +599,16 @@ function actualizarFleteroEnMemoria(val) {
         };
     }
     estadoNovedadesMap[cpActualAbierta].fletero = val;
+    const viajeActual = viajesNovedades.find((v, idx) => String(v.cpPrincipal || idx) === String(cpActualAbierta));
+    persistirLocalViaje(cpActualAbierta, viajeActual ? viajeActual.fechaGrilla : document.getElementById('filtroFechaNovedades').value);
 }
 
 async function abrirModalNovedad(cpPrincipal, cpComplementarios, cpKey) {
     cpActualAbierta = cpKey;
     cpPrincipalActualGlobal = cpPrincipal;
     document.getElementById('subtituloModalCP').innerText = `Principal: ${cpPrincipal} | Complementarios: ${cpComplementarios || 'Ninguno'}`;
+    const viajeActual = viajesNovedades.find((v, idx) => String(v.cpPrincipal || idx) === String(cpKey));
+    aplicarLocalViaje(cpKey, viajeActual ? viajeActual.fechaGrilla : document.getElementById('filtroFechaNovedades').value);
     const inputFletero = document.getElementById('inputFleteroModal');
     if (inputFletero) {
         inputFletero.value = (estadoNovedadesMap[cpKey] && estadoNovedadesMap[cpKey].fletero) || '';
@@ -732,6 +804,8 @@ function actualizarDocEnMemoria(nroDoc) {
         direccion,
         cartaPorte
     };
+    const viajeActual = viajesNovedades.find((v, idx) => String(v.cpPrincipal || idx) === String(cpActualAbierta));
+    persistirLocalViaje(cpActualAbierta, viajeActual ? viajeActual.fechaGrilla : document.getElementById('filtroFechaNovedades').value);
 }
 
 function cambioObservacionDoc(nroDoc, totalBultosLine) {
@@ -903,6 +977,11 @@ async function sincronizarNovedades() {
         const pendientes = await obtenerArchivosPendientes();
         for (const archivo of pendientes) await eliminarArchivoPendiente(archivo.id);
 
+        viajesNovedades.forEach((v, idx) => {
+            const cpKey = v.cpPrincipal || idx;
+            persistirLocalViaje(cpKey, v.fechaGrilla);
+        });
+
         alert('✓ Sincronización exitosa:\n- ' + (resPedidos.message || '') + '\n- ' + (resFC.message || ''));
 
     } catch (err) {
@@ -1035,6 +1114,7 @@ function copiarTablaParaMail() {
                         <td style="text-align:center;">${f.bultosRechazados}</td>
                         <td style="text-align:center;">${f.fotoIcon}</td>
                         <td style="text-align:center;">${f.audioIcon}</td>
+                        <td></td>
                     </tr>`;
                 });
 
@@ -1042,7 +1122,7 @@ function copiarTablaParaMail() {
                 detallesNovedadesHtml += `<tr style="background-color:#f1f5f9;font-weight:bold;">
                     <td colspan="8" style="text-align:right;">Subtotal ${nombreClienteDoc} &mdash; Total Bultos Pedidos: ${totalCliPedidos} | Total Bultos Rechazados:</td>
                     <td style="text-align:center;">${grupo.totalRechazados}</td>
-                    <td colspan="2"></td>
+                    <td colspan="3"></td>
                 </tr>`;
             });
         }
@@ -1055,7 +1135,7 @@ function copiarTablaParaMail() {
         html += `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;width:100%;">`;
         html += `<tr style="background-color:#475569;color:white;text-align:left;">
             <th>Nro de documento</th><th>Cliente</th><th>Customer</th><th>Dirección</th><th>Carta de porte</th><th>Fletero</th><th>Motivo</th><th>Observaciones</th>
-            <th style="text-align:center;">Bultos Rech.</th><th style="text-align:center;">Foto</th><th style="text-align:center;">Audio</th>
+            <th style="text-align:center;">Bultos Rech.</th><th style="text-align:center;">Foto</th><th style="text-align:center;">Audio</th><th>Observaciones</th>
         </tr>`;
         html += detallesNovedadesHtml;
         html += `</table><br>`;
