@@ -42,6 +42,7 @@
                     <option value="SALIO">🟢 Salió</option>
                     <option value="NO_SALIO">🔴 No Salió</option>
                     <option value="ENTREGADO">🔵 Entregado</option>
+                    <option value="EN_CURSO">🟡 En curso</option>
                 </select>
                 <input type="text" id="masivoSalidaMotivo" placeholder="Motivo no salió..." class="hidden p-2 rounded-xl border border-red-300 bg-red-50 text-red-900 font-semibold outline-none w-44">
                 <select id="masivoLlegadaEstado" class="p-2 rounded-xl border border-slate-300 font-bold bg-white text-slate-800 outline-none">
@@ -49,6 +50,7 @@
                     <option value="terminado (sin novedad)">🟢 Terminado (sin novedad)</option>
                     <option value="terminado (con novedad)">🟠 Terminado (con novedad)</option>
                     <option value="sin finalizar (con novedad)">🔴 Sin finalizar (con novedad)</option>
+                    <option value="en curso">🟡 En curso</option>
                 </select>
                 <button type="button" onclick="aplicarNovedadesMasivas()" class="bg-blue-900 hover:bg-black text-white font-black px-4 py-2 rounded-xl shadow transition-all">
                     ⚡ Aplicar a seleccionados
@@ -327,6 +329,9 @@ function renderizarTablaNovedades() {
         let cpCompVal = (cpCompRaw === '' || cpCompRaw.toLowerCase() === 'ninguna') ? '' : cpCompRaw;
 
         const checkedViaje = seleccionadosViajesSet.has(String(cpKey)) ? 'checked' : '';
+        const salidaClaseColor = est.salidaEstado === 'EN_CURSO' ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-slate-300 bg-white';
+        const llegadaClaseColor = est.llegadaEstado === 'en curso' ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-slate-300 bg-white';
+
         return `
         <tr class="hover:bg-slate-50 border-b border-slate-100 ${checkedViaje ? 'bg-blue-50/50' : ''}">
             <td class="p-3 text-center"><input type="checkbox" class="chkViajeItem" value="${cpKey}" ${checkedViaje} onchange="toggleSeleccionViaje('${cpKey}', this.checked)"></td>
@@ -343,20 +348,22 @@ function renderizarTablaNovedades() {
             <td class="p-3 text-center">${Math.round(Number(v.bultos || 0))}</td>
             <td class="p-3 text-center">${Math.round(Number(v.pallets || 0))}</td>
             <td class="p-2 text-center">
-                <select onchange="cambiarSalida('${cpKey}', this.value)" class="p-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none">
+                <select onchange="cambiarSalida('${cpKey}', this.value)" class="p-1.5 rounded-xl border text-xs font-bold outline-none ${salidaClaseColor}">
                     <option value="" ${est.salidaEstado === '' ? 'selected' : ''}>-- Seleccionar --</option>
                     <option value="SALIO" ${est.salidaEstado === 'SALIO' ? 'selected' : ''}>🟢 Salió</option>
                     <option value="NO_SALIO" ${est.salidaEstado === 'NO_SALIO' ? 'selected' : ''}>🔴 No Salió</option>
                     <option value="ENTREGADO" ${est.salidaEstado === 'ENTREGADO' ? 'selected' : ''}>🔵 Entregado</option>
+                    <option value="EN_CURSO" ${est.salidaEstado === 'EN_CURSO' ? 'selected' : ''}>🟡 En curso</option>
                 </select>
                 ${est.salidaEstado === 'NO_SALIO' ? `<input type="text" placeholder="Motivo..." value="${est.salidaMotivo}" oninput="cambiarMotivoSalida('${cpKey}', this.value)" class="mt-1 w-full p-1 rounded border border-red-300 text-[11px] bg-red-50 outline-none">` : ''}
             </td>
             <td class="p-2 text-center">
-                <select onchange="cambiarLlegada('${cpKey}', '${v.cpPrincipal}', '${cpCompVal.replace(/['"]/g, "")}', this.value)" class="p-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none">
+                <select onchange="cambiarLlegada('${cpKey}', '${v.cpPrincipal}', '${cpCompVal.replace(/['"]/g, "")}', this.value)" class="p-1.5 rounded-xl border text-xs font-bold outline-none ${llegadaClaseColor}">
                     <option value="" ${est.llegadaEstado === '' ? 'selected' : ''}>-- Pendiente --</option>
                     <option value="terminado (sin novedad)" ${est.llegadaEstado === 'terminado (sin novedad)' ? 'selected' : ''}>🟢 Terminado (sin novedad)</option>
                     <option value="terminado (con novedad)" ${est.llegadaEstado === 'terminado (con novedad)' ? 'selected' : ''}>🟠 Terminado (con novedad)</option>
                     <option value="sin finalizar (con novedad)" ${est.llegadaEstado === 'sin finalizar (con novedad)' ? 'selected' : ''}>🔴 Sin finalizar (con novedad)</option>
+                    <option value="en curso" ${est.llegadaEstado === 'en curso' ? 'selected' : ''}>🟡 En curso</option>
                 </select>
             </td>
             <td class="p-2 text-center">
@@ -849,6 +856,7 @@ function copiarTablaParaMail() {
         if (est.salidaEstado === 'SALIO') salidaTxt = 'Salió';
         else if (est.salidaEstado === 'NO_SALIO') salidaTxt = `No Salió (${est.salidaMotivo || 'Sin motivo'})`;
         else if (est.salidaEstado === 'ENTREGADO') salidaTxt = 'Entregado';
+        else if (est.salidaEstado === 'EN_CURSO') salidaTxt = 'En curso';
 
         let llegadaTxt = est.llegadaEstado || '';
 
@@ -856,11 +864,13 @@ function copiarTablaParaMail() {
         if (est.salidaEstado === 'SALIO') salidaStyle = 'background-color:#dcfce7;color:#166534;font-weight:bold;';
         else if (est.salidaEstado === 'NO_SALIO') salidaStyle = 'background-color:#fee2e2;color:#991b1b;font-weight:bold;';
         else if (est.salidaEstado === 'ENTREGADO') salidaStyle = 'background-color:#dbeafe;color:#1e40af;font-weight:bold;';
+        else if (est.salidaEstado === 'EN_CURSO') salidaStyle = 'background-color:#fef9c3;color:#854d0e;font-weight:bold;';
 
         let llegadaStyle = '';
         if (llegadaTxt === 'terminado (sin novedad)') llegadaStyle = 'background-color:#dcfce7;color:#166534;font-weight:bold;';
         else if (llegadaTxt === 'terminado (con novedad)') llegadaStyle = 'background-color:#ffedd5;color:#9a3412;font-weight:bold;';
         else if (llegadaTxt === 'sin finalizar (con novedad)') llegadaStyle = 'background-color:#fee2e2;color:#991b1b;font-weight:bold;';
+        else if (llegadaTxt === 'en curso') llegadaStyle = 'background-color:#fef9c3;color:#854d0e;font-weight:bold;';
 
         let pesoVal = Math.round(Number(v.peso || 0));
         let bultosVal = Math.round(Number(v.bultos || 0));
