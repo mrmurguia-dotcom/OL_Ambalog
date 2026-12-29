@@ -975,12 +975,12 @@ function copiarTablaParaMail() {
         </tr>`;
 
         if (est.documentosSeleccionados) {
-            const customerPedidos = v.customer || v.cliente || '-';
+            // Customer: columna X de la planilla de pedidos (v.customer debe venir desde Apps Script)
+            const customerPedidos = v.customer || v.customerPedidos || v.colX || '-';
             const fleteroViaje = est.fletero || '-';
             const clientesViajeMap = (window.totalesClientePorViajeMap && window.totalesClientePorViajeMap[cpKey]) || {};
-            const rechazadosPorCliente = {};
+            const docsAgrupadosPorCliente = {};
 
-            const filasDocs = [];
             Object.keys(est.documentosSeleccionados).forEach(nroDoc => {
                 let docInfo = est.documentosSeleccionados[nroDoc];
                 if (docInfo && docInfo.seleccionado) {
@@ -992,14 +992,19 @@ function copiarTablaParaMail() {
                     let motivoMail = (docInfo.motivo2 && docInfo.motivo2.trim() !== '') ? docInfo.motivo2.trim() : (docInfo.motivo || '-');
                     let bultosRechNum = Number(docInfo.bultosRechazados) || 0;
 
-                    rechazadosPorCliente[nombreClienteDoc] = (rechazadosPorCliente[nombreClienteDoc] || 0) + bultosRechNum;
-
                     let fotoIcon = docInfo.fotoLink
                         ? `<a href="${docInfo.fotoLink}" target="_blank" style="text-decoration:none;font-size:16px;">📷 Ver</a>` : '-';
                     let audioIcon = docInfo.audioLink
                         ? `<a href="${docInfo.audioLink}" target="_blank" style="text-decoration:none;font-size:16px;">🎤 Escuchar</a>` : '-';
 
-                    filasDocs.push({
+                    if (!docsAgrupadosPorCliente[nombreClienteDoc]) {
+                        docsAgrupadosPorCliente[nombreClienteDoc] = {
+                            filas: [],
+                            totalRechazados: 0
+                        };
+                    }
+                    docsAgrupadosPorCliente[nombreClienteDoc].totalRechazados += bultosRechNum;
+                    docsAgrupadosPorCliente[nombreClienteDoc].filas.push({
                         nroDoc,
                         nombreClienteDoc,
                         customerPedidos,
@@ -1015,24 +1020,29 @@ function copiarTablaParaMail() {
                 }
             });
 
-            filasDocs.forEach(f => {
-                const totalCliPedidos = clientesViajeMap[f.nombreClienteDoc] ? clientesViajeMap[f.nombreClienteDoc].totalPedidos : '-';
-                const totalCliRech = rechazadosPorCliente[f.nombreClienteDoc] !== undefined ? rechazadosPorCliente[f.nombreClienteDoc] : '-';
+            Object.keys(docsAgrupadosPorCliente).forEach(nombreClienteDoc => {
+                const grupo = docsAgrupadosPorCliente[nombreClienteDoc];
+                grupo.filas.forEach(f => {
+                    detallesNovedadesHtml += `<tr>
+                        <td><b>${f.nroDoc}</b></td>
+                        <td>${f.nombreClienteDoc}</td>
+                        <td>${f.customerPedidos}</td>
+                        <td>${f.direccionDoc}</td>
+                        <td>${f.cartaPorteDoc}</td>
+                        <td>${f.fleteroViaje}</td>
+                        <td>${f.motivoMail}</td>
+                        <td>${f.observacion}</td>
+                        <td style="text-align:center;">${f.bultosRechazados}</td>
+                        <td style="text-align:center;">${f.fotoIcon}</td>
+                        <td style="text-align:center;">${f.audioIcon}</td>
+                    </tr>`;
+                });
 
-                detallesNovedadesHtml += `<tr>
-                    <td><b>${f.nroDoc}</b></td>
-                    <td>${f.nombreClienteDoc}</td>
-                    <td>${f.customerPedidos}</td>
-                    <td>${f.direccionDoc}</td>
-                    <td>${f.cartaPorteDoc}</td>
-                    <td>${f.fleteroViaje}</td>
-                    <td style="text-align:center;">${totalCliPedidos}</td>
-                    <td style="text-align:center;">${totalCliRech}</td>
-                    <td>${f.motivoMail}</td>
-                    <td>${f.observacion}</td>
-                    <td style="text-align:center;">${f.bultosRechazados}</td>
-                    <td style="text-align:center;">${f.fotoIcon}</td>
-                    <td style="text-align:center;">${f.audioIcon}</td>
+                const totalCliPedidos = clientesViajeMap[nombreClienteDoc] ? clientesViajeMap[nombreClienteDoc].totalPedidos : '-';
+                detallesNovedadesHtml += `<tr style="background-color:#f1f5f9;font-weight:bold;">
+                    <td colspan="8" style="text-align:right;">Subtotal ${nombreClienteDoc} &mdash; Total Bultos Pedidos: ${totalCliPedidos} | Total Bultos Rechazados:</td>
+                    <td style="text-align:center;">${grupo.totalRechazados}</td>
+                    <td colspan="2"></td>
                 </tr>`;
             });
         }
@@ -1044,7 +1054,7 @@ function copiarTablaParaMail() {
         html += `<h3 style="font-family:Arial,sans-serif;font-size:14px;color:#1e3a5f;">Detalle de novedades</h3>`;
         html += `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;width:100%;">`;
         html += `<tr style="background-color:#475569;color:white;text-align:left;">
-            <th>Nro de documento</th><th>Cliente</th><th>Customer</th><th>Dirección</th><th>Carta de porte</th><th>Fletero</th><th style="text-align:center;">Total Bultos Ped.</th><th style="text-align:center;">Total Bultos Rech.</th><th>Motivo</th><th>Observaciones</th>
+            <th>Nro de documento</th><th>Cliente</th><th>Customer</th><th>Dirección</th><th>Carta de porte</th><th>Fletero</th><th>Motivo</th><th>Observaciones</th>
             <th style="text-align:center;">Bultos Rech.</th><th style="text-align:center;">Foto</th><th style="text-align:center;">Audio</th>
         </tr>`;
         html += detallesNovedadesHtml;
