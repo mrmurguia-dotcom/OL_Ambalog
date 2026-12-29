@@ -1054,8 +1054,6 @@ function copiarTablaParaMail() {
         </tr>`;
 
         if (est.documentosSeleccionados) {
-            // Customer: columna X de la planilla de pedidos (v.customer debe venir desde Apps Script)
-            const customerPedidos = v.customer || v.customerPedidos || v.colX || '-';
             const fleteroViaje = est.fletero || '-';
             const clientesViajeMap = (window.totalesClientePorViajeMap && window.totalesClientePorViajeMap[cpKey]) || {};
             const docsAgrupadosPorCliente = {};
@@ -1086,7 +1084,6 @@ function copiarTablaParaMail() {
                     docsAgrupadosPorCliente[nombreClienteDoc].filas.push({
                         nroDoc,
                         nombreClienteDoc,
-                        customerPedidos,
                         direccionDoc,
                         cartaPorteDoc,
                         fleteroViaje,
@@ -1105,7 +1102,6 @@ function copiarTablaParaMail() {
                     detallesNovedadesHtml += `<tr>
                         <td><b>${f.nroDoc}</b></td>
                         <td>${f.nombreClienteDoc}</td>
-                        <td>${f.customerPedidos}</td>
                         <td>${f.direccionDoc}</td>
                         <td>${f.cartaPorteDoc}</td>
                         <td>${f.fleteroViaje}</td>
@@ -1120,7 +1116,7 @@ function copiarTablaParaMail() {
 
                 const totalCliPedidos = clientesViajeMap[nombreClienteDoc] ? clientesViajeMap[nombreClienteDoc].totalPedidos : '-';
                 detallesNovedadesHtml += `<tr style="background-color:#f1f5f9;font-weight:bold;">
-                    <td colspan="8" style="text-align:right;">Subtotal ${nombreClienteDoc} &mdash; Total Bultos Pedidos: ${totalCliPedidos} | Total Bultos Rechazados:</td>
+                    <td colspan="7" style="text-align:right;">Subtotal ${nombreClienteDoc} &mdash; Total Bultos Pedidos: ${totalCliPedidos} | Total Bultos Rechazados:</td>
                     <td style="text-align:center;">${grupo.totalRechazados}</td>
                     <td colspan="3"></td>
                 </tr>`;
@@ -1134,7 +1130,7 @@ function copiarTablaParaMail() {
         html += `<h3 style="font-family:Arial,sans-serif;font-size:14px;color:#1e3a5f;">Detalle de novedades</h3>`;
         html += `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;width:100%;">`;
         html += `<tr style="background-color:#475569;color:white;text-align:left;">
-            <th>Nro de documento</th><th>Cliente</th><th>Customer</th><th>Dirección</th><th>Carta de porte</th><th>Fletero</th><th>Motivo</th><th>Observaciones</th>
+            <th>Nro de documento</th><th>Cliente</th><th>Dirección</th><th>Carta de porte</th><th>Fletero</th><th>Motivo</th><th>Observaciones</th>
             <th style="text-align:center;">Bultos Rech.</th><th style="text-align:center;">Foto</th><th style="text-align:center;">Audio</th><th>Observaciones</th>
         </tr>`;
         html += detallesNovedadesHtml;
